@@ -123,7 +123,7 @@ from kdtree import KDTree
 K = 3
 
 
-def l_statistic[T: (np.float32, np.float64)](
+def variances[T: (np.float32, np.float64)](
     X: npt.NDArray[T],
     Y: npt.NDArray[T],
     indices: npt.NDArray[np.signedinteger],
@@ -136,7 +136,7 @@ def l_statistic[T: (np.float32, np.float64)](
     Uses ``k = 3`` nearest neighbors in ``X`` and includes the center ``x_i`` itself.
     ``g^2(i, k)``, ``g``, and ``L`` are formed from the returned variances::
 
-        V_x, V_y = l_statistic(X, Y, indices)
+        V_x, V_y = variances(X, Y, indices)
         g = np.sqrt((V_y / V_x).mean(axis=-1))
         L = np.log10(alpha(V_x) * g)
 
@@ -257,7 +257,7 @@ def alpha(V_x: npt.NDArray[np.floating]) -> float:
     Parameters
     ----------
     V_x : np.ndarray, shape (M,)
-        ``V_x(i, k)`` for each ``i in I``, as returned by ``l_statistic``.
+        ``V_x(i, k)`` for each ``i in I``, as returned by ``variances``.
 
     Returns
     -------
@@ -279,4 +279,4 @@ def alpha(V_x: npt.NDArray[np.floating]) -> float:
     return float(1.0 / np.sqrt(np.mean(1.0 / V_x)))
 
 
-__all__ = ["alpha", "l_statistic"]
+__all__ = ["alpha", "variances"]
