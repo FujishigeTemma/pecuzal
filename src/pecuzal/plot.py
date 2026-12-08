@@ -1,28 +1,3 @@
-"""
-# Plots
-Plots of the steps of PECUZAL.
-
-Each function takes the steps to plot, in the order to plot them, and returns a new figure.
-It plots exactly the given steps; to plot the selected embeddings only, pass
-
-    ``[step for step in steps if step.selected >= 0] + [steps[-1]]``
-
-Steps are ordered, so curves are colored with a single hue from light to dark.
-Values at fiducial points are colored with a perceptually uniform colormap in which a larger value is darker.
-Fiducial points are numbered ``t = 0, ..., n - 1``, as in ``data[t]``.
-
-Time series are numbered from zero in the labels, as in the columns of ``data``.
-
-Figures are sized as in a paper: as wide as the text of the ICML style, so that they are read without scaling.
-The parts of a figure are labeled A, B, C, ... to refer to them.
-``STYLE`` gives the matching fonts, font sizes, line widths, and spacing.
-Matplotlib reads some of them when a figure is drawn, so both create and save the figures within the style:
-
-    ``with matplotlib.rc_context(STYLE): plot_L(data, steps, projection).savefig("L.png")``
-
-Requires ``matplotlib``. Figures are created without ``pyplot``, so no global state is touched.
-"""
-
 from collections.abc import Sequence
 from string import ascii_uppercase
 from typing import Any, Literal
@@ -40,9 +15,7 @@ from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import Bbox
 from matplotlib.typing import RcKeyType
 
-from .l_statistic import alpha
-from .pecuzal import L, apply, first_negative_local_minimum
-from .step import Step
+from .pecuzal import Step, apply, first_negative_local_minimum
 
 # inches
 TEXT_WIDTH = 6.75  # ICML; NeurIPS has 5.5
@@ -99,9 +72,7 @@ GRID = "#e1e0d9"
 AXIS = "#c3c2b7"
 
 # one hue, from light to dark
-ORDINAL = LinearSegmentedColormap.from_list(
-    "ordinal", ["#86b6ef", "#6da7ec", "#5598e7", "#3987e5", "#2a78d6", "#256abf", "#1c5cab", "#184f95", "#104281", "#0d366b"]
-)
+ORDINAL = LinearSegmentedColormap.from_list("ordinal", ["#86b6ef", "#6da7ec", "#5598e7", "#3987e5", "#2a78d6", "#256abf", "#1c5cab", "#184f95", "#104281", "#0d366b"])
 # perceptually uniform, with monotone lightness, and distinguishable with color vision deficiencies;
 # reversed so that a larger value is darker, that is, more salient on the light surface
 SEQUENTIAL = colormaps["viridis_r"]
@@ -145,9 +116,7 @@ def candidate(x, y, color, *, selected: bool, marker: Literal["v", "<"] = "v", l
             zorder=3.0,
             label=label,
         )
-    return Line2D(
-        x, y, linestyle="none", marker=marker, color=color, markersize=MARKER_SIZE, markerfacecolor=SURFACE, markeredgewidth=RING_WIDTH, label=label
-    )
+    return Line2D(x, y, linestyle="none", marker=marker, color=color, markersize=MARKER_SIZE, markerfacecolor=SURFACE, markeredgewidth=RING_WIDTH, label=label)
 
 
 def candidate_handles(marker: Literal["v", "<"]) -> list[Line2D]:
@@ -269,22 +238,14 @@ def label_panels(axes: Sequence[Axes]) -> None:
             panel(ax, label)
 
 
-def local_cost(step: Step) -> npt.NDArray[np.floating]:
-    """
-    Local cost ``c(t, T_M) = alpha^2 E^2(t, T_M) / V_x(t)`` of ``step`` for ``T_M = 2, ..., max_delay``.
+def costs[T: (np.float32, np.float64)](steps: Sequence[Step[T]]) -> npt.NDArray[T]:
+    """Cost of the embedding of each step at ``[k, T_M - 2]`` for ``T_M = 2, ..., max_delay``, shape ``(len(steps), max_delay - 1)``."""
+    return np.stack([step.cost[1:, 0] for step in steps])
 
-    Parameters
-    ----------
-    step : Step
-        Step to compute the local cost of.
 
-    Returns
-    -------
-    np.ndarray, shape (max_delay - 1, n)
-        ``c(t, T_M)`` at ``[T_M - 2, t]``.
-    """
-    E_sq = np.cumsum(step.V_y, axis=0) / np.arange(1, len(step.V_y) + 1, dtype=step.V_y.dtype)[:, None]
-    return E_sq[1:] / step.V_x * alpha(step.V_x) ** 2
+def local_costs[T: (np.float32, np.float64)](steps: Sequence[Step[T]]) -> npt.NDArray[T]:
+    """Local cost ``c(t, T_M)`` of each step at ``[k, T_M - 2, t]`` for ``T_M = 2, ..., max_delay``, shape ``(len(steps), max_delay - 1, n)``."""
+    return np.stack([step.local_cost[1:] for step in steps])
 
 
 def log_norm(values: npt.NDArray[np.floating]) -> LogNorm:
@@ -293,11 +254,11 @@ def log_norm(values: npt.NDArray[np.floating]) -> LogNorm:
     return LogNorm(*np.percentile(positive, [1.0, 99.0]), clip=True) if positive.size > 0 else LogNorm()
 
 
-def ratio_norm(ratios: npt.NDArray[np.floating]) -> LogNorm:
-    """Logarithmic color scale symmetric about 1, up to the 99th percentile of the absolute logarithm of the positive finite ``ratios``."""
-    finite = ratios[np.isfinite(ratios) & (ratios > 0)]
-    spread = float(np.exp(np.percentile(np.abs(np.log(finite)), 99.0))) if finite.size > 0 else 10.0
-    return LogNorm(1.0 / spread, spread, clip=True)
+def difference_norm(differences: npt.NDArray[np.floating]) -> Normalize:
+    """Linear color scale symmetric about 0, up to the 99th percentile of the absolute finite ``differences``."""
+    finite = np.abs(differences[np.isfinite(differences)])
+    spread = float(np.percentile(finite, 99.0)) if finite.size > 0 else 1.0
+    return Normalize(-spread, spread, clip=True)
 
 
 def epsilon_norm(steps: Sequence[Step]) -> Normalize:
@@ -308,9 +269,7 @@ def epsilon_norm(steps: Sequence[Step]) -> Normalize:
 def heatmap(ax: Axes, values: npt.NDArray[np.floating], norm: Normalize, first: int) -> None:
     """Heatmap of ``values[i, t]`` at the vertical position ``first + i`` and the horizontal position ``t``."""
     rows, n = values.shape
-    ax.imshow(
-        values, cmap=SEQUENTIAL, norm=norm, aspect="auto", origin="lower", extent=(-0.5, n - 0.5, first - 0.5, first + rows - 0.5), rasterized=True
-    )
+    ax.imshow(values, cmap=SEQUENTIAL, norm=norm, aspect="auto", origin="lower", extent=(-0.5, n - 0.5, first - 0.5, first + rows - 0.5), rasterized=True)
     ax.grid(False)
 
 
@@ -336,11 +295,8 @@ def scatter(
     *,
     cmap: Colormap = SEQUENTIAL,
 ) -> None:
-    """Points colored by the positive finite ``values``, those farther from the center of ``norm`` on top."""
-    distance = np.abs(norm(values) - 0.5) if cmap is DIVERGING else values
-    order = np.argsort(distance)
-    order = order[np.isfinite(values[order]) & (values[order] > 0)]
-    ax.scatter(horizontal[order], vertical[order], c=values[order], cmap=cmap, norm=norm, s=1.0, linewidths=0.0, rasterized=True)
+    """Points colored by ``values``, drawn in the order of the fiducial points. Values masked by ``norm``, such as zeros of a logarithmic scale, are not drawn."""
+    ax.scatter(horizontal, vertical, c=values, cmap=cmap, norm=norm, s=1.0, linewidths=0.0, rasterized=True)
 
 
 def validate_projection(data: npt.NDArray[np.floating], projection: npt.NDArray[np.intp], n: int) -> None:
@@ -377,20 +333,20 @@ def validate_projection(data: npt.NDArray[np.floating], projection: npt.NDArray[
 
 def transitions[T: (np.float32, np.float64)](
     steps: Sequence[Step[T]],
-    Ls: npt.NDArray[T],
+    cost: npt.NDArray[T],
 ) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.intp], npt.NDArray[np.intp]]:
     """
-    Steps ``k`` whose selected candidate ``c`` gives another step ``k_c``, and the position ``m`` of ``Delta L_c`` of ``c``.
+    Steps ``k`` whose selected candidate ``c`` gives another step ``k_c``, and the position ``m`` of ``delta`` of ``c``.
 
     The embedding of ``steps[k_c]`` is that of ``steps[k]`` with ``c`` appended,
-    and ``Delta L_c`` is attained at ``T_M = m + 2``.
+    and ``delta`` of ``c`` is attained at ``T_M = m + 2``.
 
     Parameters
     ----------
     steps : sequence of Step
         Steps to search in.
-    Ls : np.ndarray, shape (len(steps), max_delay - 1)
-        ``L(T_M)`` of each step at ``[k, T_M - 2]``.
+    cost : np.ndarray, shape (len(steps), max_delay - 1)
+        Cost of each step at ``[k, T_M - 2]``, as returned by ``costs``.
 
     Returns
     -------
@@ -399,61 +355,56 @@ def transitions[T: (np.float32, np.float64)](
     k_c : np.ndarray, shape (P,)
         Index of the step with the selected candidate appended.
     m : np.ndarray, shape (P,)
-        Position of ``Delta L_c`` in ``Ls[k_c] - Ls[k]``.
+        Position of ``delta`` in ``cost[k_c] - cost[k]``.
     """
     appended = {k: np.column_stack((step.coordinates, step.candidates[:, step.selected])) for k, step in enumerate(steps) if step.selected >= 0}
     pairs = [(k, k_c) for k, x in appended.items() for k_c, step in enumerate(steps) if np.array_equal(x, step.coordinates)]
     k, k_c = np.array(pairs, dtype=np.intp).reshape(-1, 2).T
-    (m, *_) = first_negative_local_minimum((Ls[k_c] - Ls[k]).T)
+    (m, *_) = first_negative_local_minimum((cost[k_c] - cost[k]).T)
     return k, k_c, m
 
 
-def plot_L[T: (np.float32, np.float64)](
+def plot_cost[T: (np.float32, np.float64)](
     data: npt.NDArray[T],
     steps: Sequence[Step[T]],
     projection: npt.NDArray[np.intp],
 ) -> Figure:
     """
-    L statistic ``L(T_M)`` of each step as a function of ``T_M = 2, ..., max_delay``,
+    Cost of each step as a function of ``T_M = 2, ..., max_delay``,
     and the local cost before and after each selected candidate is appended.
 
-    The upper part corresponds to Uzal et al. (2011), Fig. 1, which plots the L statistic of one embedding per curve,
-    and to Kraemer et al. (2021), Fig. 4. Here each curve is a step, and the horizontal axis is ``T_M``,
-    because the delays of each step are already chosen.
+    With the L statistic as the objective, the upper part corresponds to Uzal et al. (2011), Fig. 1,
+    which plots the L statistic of one embedding per curve, and to Kraemer et al. (2021), Fig. 4.
+    Here each curve is a step, and the horizontal axis is ``T_M``, because the delays of each step are already chosen.
 
-    For each step whose selected candidate gives another of the given steps, ``Delta L_c`` of the selected candidate is plotted
+    For each step whose selected candidate gives another of the given steps, ``delta`` of the selected candidate is plotted
     as a vertical dotted line between the two curves at the ``T_M`` at which it is attained, with a point on each curve.
     This is the value used by PECUZAL to select the candidate.
 
     The lower part corresponds to Uzal et al. (2011), Fig. 2, and is the upper part without the mean over the fiducial points:
     one row of axes for each vertical dotted line, at its ``T_M``, color-coded on a two-dimensional projection of the time series.
 
-    The local cost at the fiducial point ``t`` is defined by
-
-        ``c(t, T_M) = ( E^2(t, T_M) / V_x(t) ) / ( (1 / n) sum_t' ( 1 / V_x(t') ) )``
-
-    so that its mean over ``t`` satisfies ``L(T_M) = (1 / 2) log10( (1 / n) sum_t c(t, T_M) )``.
-
     Each row consists of, from left to right,
 
       1. the local cost ``c(t, T_M)`` of the step,
       2. the local cost ``c_c(t, T_M)`` of the step with the selected candidate ``c`` appended,
-      3. their ratio ``r(t) = c_c(t, T_M) / c(t, T_M)``.
+      3. their difference relative to the mean, ``(c_c(t, T_M) - c(t, T_M)) / mean_t' c(t', T_M)``.
 
-    The titles give ``T_M``, the selected candidate ``c`` after a plus sign, and ``Delta L_c``.
-    The curves are labeled A, and the local costs and the ratio of the step ``k``, numbered from one, are labeled kB and kC.
+    The titles give ``T_M``, the selected candidate ``c`` after a plus sign, and ``delta``.
+    The curves are labeled A, and the local costs and the difference of the step ``k``, numbered from one, are labeled kB and kC.
 
-    The means over ``t`` of 1 and 2 give the two points of the vertical dotted line, and the ratio decomposes ``Delta L_c`` into the fiducial points:
-
-        ``Delta L_c = (1 / 2) log10( sum_t w(t) r(t) )``, ``w(t) = c(t, T_M) / sum_t' c(t', T_M)``
+    The cost is an increasing function of the mean of the local cost over the fiducial points,
+    ``(1 / 2) log10 mean_t c`` for the L statistic and ``log10 mean_t c + lambda d`` for the distortion,
+    so the mean of the relative difference, ``mean_t c_c / mean_t c - 1``, decides ``delta``: it is negative if and only if
+    the mean is negative for the L statistic, and less than ``10^(-lambda) - 1`` for the distortion.
 
     Each fiducial point ``t`` is plotted at ``data[t + delays, series]``, where ``delays, series = projection``,
     in the same way as the coordinates of a step.
 
     The local costs share the color scale, which is logarithmic and spans from the 1st to the 99th percentile of the positive local costs of all rows.
-    The color scale of the ratio is logarithmic and symmetric about 1, and spans up to the 99th percentile of ``| log r(t) |`` of all rows.
+    The color scale of the difference is linear and symmetric about 0, and spans up to the 99th percentile of its absolute value in all rows.
     Values outside a color scale are drawn in the color of the nearest end.
-    Points with a larger local cost, or with a ratio farther from 1, are drawn on top. Points with zero local cost are not drawn.
+    Points are drawn in the order of ``t``. Points with zero local cost are not drawn in the local costs.
 
     Parameters
     ----------
@@ -483,12 +434,12 @@ def plot_L[T: (np.float32, np.float64)](
     """
     if len(steps) == 0:
         raise ValueError("steps must be nonempty.")
-    n = len(steps[0].V_x)
+    n = steps[0].local_cost.shape[1]
     validate_projection(data, projection, n)
 
     palette = colors(len(steps))
-    Ls = np.stack([L(step.V_x, step.V_y) for step in steps])
-    ks, kcs, ms = transitions(steps, Ls)
+    cost = costs(steps)
+    ks, kcs, ms = transitions(steps, cost)
     has_transitions = len(ks) > 0
 
     side = TEXT_WIDTH / 3
@@ -498,18 +449,18 @@ def plot_L[T: (np.float32, np.float64)](
 
     ((ax,),) = grid(upper, [1.0], [1.0])
 
-    for step, color, curve in zip(steps, palette, Ls, strict=True):
-        ax.plot(np.arange(2, Ls.shape[1] + 2), curve, color=color, label=embedding(step.coordinates))
+    for step, color, curve in zip(steps, palette, cost, strict=True):
+        ax.plot(np.arange(2, cost.shape[1] + 2), curve, color=color, label=embedding(step.coordinates))
 
     for k, k_c, m in zip(ks.tolist(), kcs.tolist(), ms.tolist(), strict=True):
-        ax.plot([m + 2, m + 2], [Ls[k, m], Ls[k_c, m]], color=palette[k_c], linestyle=":", zorder=3.0)
-        ax.add_line(point([m + 2], [Ls[k, m]], palette[k]))
-        ax.add_line(point([m + 2], [Ls[k_c, m]], palette[k_c]))
+        ax.plot([m + 2, m + 2], [cost[k, m], cost[k_c, m]], color=palette[k_c], linestyle=":", zorder=3.0)
+        ax.add_line(point([m + 2], [cost[k, m]], palette[k]))
+        ax.add_line(point([m + 2], [cost[k_c, m]], palette[k_c]))
     if has_transitions:
-        ax.add_line(point([], [], TEXT_SECONDARY, linestyle=":", label="$\\Delta L_c$ of the selected candidate"))
+        ax.add_line(point([], [], TEXT_SECONDARY, linestyle=":", label="$\\delta$ of the selected candidate"))
 
     ax.set_xlabel("$T_M$")
-    ax.set_ylabel("$L$")
+    ax.set_ylabel("cost")
     panel(ax, "A")
     upper.legend(loc="outside lower left", frameon=False, labelcolor=TEXT_PRIMARY)
 
@@ -518,27 +469,26 @@ def plot_L[T: (np.float32, np.float64)](
 
     horizontal, vertical = apply(projection, data)[:n].T
 
-    costs = np.stack([local_cost(step) for step in steps])
-    cost, cost_c = costs[ks, ms], costs[kcs, ms]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        ratios = cost_c / cost
-    delta_L = Ls[kcs, ms] - Ls[ks, ms]
+    local = local_costs(steps)
+    local_k, local_c = local[ks, ms], local[kcs, ms]
+    differences = (local_c - local_k) / local_k.mean(axis=-1, keepdims=True)
+    deltas = cost[kcs, ms] - cost[ks, ms]
 
-    cost_norm = log_norm(np.stack((cost, cost_c)))
-    r_norm = ratio_norm(ratios)
+    local_norm = log_norm(np.stack((local_k, local_c)))
+    difference_scale = difference_norm(differences)
 
     x_label, y_label = (coordinate(delay, j) for delay, j in projection.T.tolist())
     axes = grid(lower[0], [1.0] * 3, [1.0] * len(ks))
 
-    for row, k, m, c, c_c, r, dL in zip(axes, ks.tolist(), ms.tolist(), cost, cost_c, ratios, delta_L.tolist(), strict=True):
-        scatter(row[0], horizontal, vertical, c, cost_norm)
-        scatter(row[1], horizontal, vertical, c_c, cost_norm)
-        scatter(row[2], horizontal, vertical, r, r_norm, cmap=DIVERGING)
+    for row, k, m, c, c_c, difference, delta in zip(axes, ks.tolist(), ms.tolist(), local_k, local_c, differences, deltas.tolist(), strict=True):
+        scatter(row[0], horizontal, vertical, c, local_norm)
+        scatter(row[1], horizontal, vertical, c_c, local_norm)
+        scatter(row[2], horizontal, vertical, difference, difference_scale, cmap=DIVERGING)
 
         delay, j = steps[k].candidates[:, steps[k].selected].tolist()
         row[0].set_title(f"$T_M = {m + 2}$", loc="left")
         row[1].set_title(f"$+$ {coordinate(delay, j)}", loc="left")
-        row[2].set_title(f"$\\Delta L_c = {dL:.3f}$", loc="left")
+        row[2].set_title(f"$\\delta = {delta:.3f}$", loc="left")
         # numbered as the steps are in ``plot_steps``
         panel(row[0], f"{k + 1}B")
         panel(row[2], f"{k + 1}C")
@@ -548,8 +498,8 @@ def plot_L[T: (np.float32, np.float64)](
         ax.set_xlabel(x_label)
 
     # below the columns, so that the columns are equally spaced
-    colorbar(lower[0], cost_norm, [ax for row in axes for ax in row[:2]], label="local cost", extend="both", location="bottom")
-    colorbar(lower[0], r_norm, [row[2] for row in axes], label="ratio of local costs", extend="both", cmap=DIVERGING, location="bottom")
+    colorbar(lower[0], local_norm, [ax for row in axes for ax in row[:2]], label="local cost", extend="both", location="bottom")
+    colorbar(lower[0], difference_scale, [row[2] for row in axes], label="difference of local costs / mean local cost", extend="both", cmap=DIVERGING, location="bottom")
 
     return fig
 
@@ -605,12 +555,11 @@ def plot_continuity(steps: Sequence[Step]) -> Figure:
     return fig
 
 
-def plot_L_heatmap(steps: Sequence[Step]) -> Figure:
+def plot_cost_heatmap(steps: Sequence[Step]) -> Figure:
     """
     Local cost ``c(t, T_M)`` of each step at each fiducial point ``t`` and each ``T_M = 2, ..., max_delay``, as heatmaps.
 
-    This is ``plot_L`` without the mean over the fiducial points:
-    ``L(T_M) = (1 / 2) log10( (1 / n) sum_t c(t, T_M) )``, where ``c(t, T_M)`` is the local cost defined in ``plot_L``.
+    This is the upper part of ``plot_cost`` without the mean over the fiducial points.
 
     All steps share the color scale, which is logarithmic and spans from the 1st to the 99th percentile
     of the positive local costs of all steps. Values outside it are drawn in the color of the nearest end.
@@ -633,13 +582,13 @@ def plot_L_heatmap(steps: Sequence[Step]) -> Figure:
     if len(steps) == 0:
         raise ValueError("steps must be nonempty.")
 
-    costs = np.stack([local_cost(step) for step in steps])
-    norm = log_norm(costs)
+    local = local_costs(steps)
+    norm = log_norm(local)
 
     fig, axes = figure([TEXT_WIDTH], [HEATMAP_HEIGHT] * len(steps))
 
-    for (ax,), step, cost in zip(axes, steps, costs, strict=True):
-        heatmap(ax, cost, norm, 2)
+    for (ax,), step, c in zip(axes, steps, local, strict=True):
+        heatmap(ax, c, norm, 2)
         ax.set_title(embedding(step.coordinates), fontsize="medium", loc="left")
         ax.set_ylabel("$T_M$")
     axes[-1][0].set_xlabel("$t$")
@@ -712,11 +661,11 @@ def plot_steps[T: (np.float32, np.float64)](
 
       kA. on the left, from top to bottom, the continuity statistic ``epsilon(tau, j, t)`` of each time series ``j``,
           as in ``plot_continuity_heatmap``,
-      kB. below it, the local cost ``c(t, T_M)`` for ``T_M = 2, ..., max_delay``, as in ``plot_L_heatmap``,
+      kB. below it, the local cost ``c(t, T_M)`` for ``T_M = 2, ..., max_delay``, as in ``plot_cost_heatmap``,
       kC. in the middle, the local cost ``c(t, T_M)`` of the step above the local cost ``c_c(t, T_M)`` of the step
-          with its selected candidate ``c`` appended, at the ``T_M`` at which ``Delta L_c`` is attained, which is the title,
-          color-coded on a two-dimensional projection of the time series, as in the lower part of ``plot_L``,
-      kD. on the right, their ratio ``c_c(t, T_M) / c(t, T_M)`` on the same projection, with ``Delta L_c`` as the title.
+          with its selected candidate ``c`` appended, at the ``T_M`` at which ``delta`` is attained, which is the title,
+          color-coded on a two-dimensional projection of the time series, as in the lower part of ``plot_cost``,
+      kD. on the right, their difference relative to the mean of ``c(t, T_M)`` on the same projection, as in ``plot_cost``, with ``delta`` as the title.
 
     kC and kD are left blank for a step whose selected candidate does not give another of the given steps.
 
@@ -724,7 +673,7 @@ def plot_steps[T: (np.float32, np.float64)](
 
     The heatmaps are stacked, so that they share the horizontal axis ``t``. The local costs of kB and kC share the color scale,
     which is logarithmic and spans from the 1st to the 99th percentile of the positive local costs of all steps and all ``T_M = 2, ..., max_delay``.
-    The color scales of the continuity statistic and of the ratio are those of ``plot_continuity_heatmap`` and ``plot_L``.
+    The color scales of the continuity statistic and of the difference are those of ``plot_continuity_heatmap`` and ``plot_cost``.
 
     Parameters
     ----------
@@ -754,30 +703,29 @@ def plot_steps[T: (np.float32, np.float64)](
     """
     if len(steps) == 0:
         raise ValueError("steps must be nonempty.")
-    n = len(steps[0].V_x)
+    n = steps[0].local_cost.shape[1]
     validate_projection(data, projection, n)
 
     horizontal, vertical = apply(projection, data)[:n].T
 
     M = steps[0].epsilon.shape[1]
-    Ls = np.stack([L(step.V_x, step.V_y) for step in steps])
-    ks, kcs, ms = transitions(steps, Ls)
+    cost = costs(steps)
+    ks, kcs, ms = transitions(steps, cost)
 
-    costs = np.stack([local_cost(step) for step in steps])
-    cost, cost_c = costs[ks, ms], costs[kcs, ms]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        ratios = cost_c / cost
-    delta_L = Ls[kcs, ms] - Ls[ks, ms]
+    local = local_costs(steps)
+    local_k, local_c = local[ks, ms], local[kcs, ms]
+    differences = (local_c - local_k) / local_k.mean(axis=-1, keepdims=True)
+    deltas = cost[kcs, ms] - cost[ks, ms]
 
     continuity_norm = epsilon_norm(steps)
-    cost_norm = log_norm(costs)
-    r_norm = ratio_norm(ratios)
+    local_norm = log_norm(local)
+    difference_scale = difference_norm(differences)
 
     x_label, y_label = (coordinate(delay, j) for delay, j in projection.T.tolist())
     # what the axes are, once for all steps instead of on each of them
     notes = [
         f"A: {', '.join(delay_label(j) for j in range(M))} against $t$" + ", from top to bottom" * (M > 1) + "; B: $T_M$ against $t$",
-        "C: local cost at $T_M$ without (top) and with (bottom) the selected candidate; D: their ratio",
+        "C: local cost at $T_M$ without (top) and with (bottom) the selected candidate; D: their difference",
         f"C, D: {y_label} against {x_label}",
     ]
 
@@ -802,7 +750,7 @@ def plot_steps[T: (np.float32, np.float64)](
         panel(strips[-1][M], f"{k + 1}B")
         for j, ax in enumerate(strips[-1][:M]):
             continuity_heatmap(ax, step, j, continuity_norm)
-        heatmap(strips[-1][M], costs[k], cost_norm, 2)
+        heatmap(strips[-1][M], local[k], local_norm, 2)
 
         projections.append([block.add_subplot(cells[0, 1]), block.add_subplot(cells[1, 1]), block.add_subplot(cells[:, 2])])
         for ax in projections[-1]:
@@ -825,25 +773,25 @@ def plot_steps[T: (np.float32, np.float64)](
         ax.sharex(projections[0][0])
         ax.sharey(projections[0][0])
 
-    for k, m, c, c_c, r, dL in zip(ks.tolist(), ms.tolist(), cost, cost_c, ratios, delta_L.tolist(), strict=True):
-        before, after, ratio = projections[k]
-        scatter(before, horizontal, vertical, c, cost_norm)
-        scatter(after, horizontal, vertical, c_c, cost_norm)
-        scatter(ratio, horizontal, vertical, r, r_norm, cmap=DIVERGING)
+    for k, m, c, c_c, difference, delta in zip(ks.tolist(), ms.tolist(), local_k, local_c, differences, deltas.tolist(), strict=True):
+        before, after, right = projections[k]
+        scatter(before, horizontal, vertical, c, local_norm)
+        scatter(after, horizontal, vertical, c_c, local_norm)
+        scatter(right, horizontal, vertical, difference, difference_scale, cmap=DIVERGING)
 
         before.set_title(f"$T_M = {m + 2}$", loc="left")
-        ratio.set_title(f"$\\Delta L_c = {dL:.3f}$", loc="left")
+        right.set_title(f"$\\delta = {delta:.3f}$", loc="left")
         panel(before, f"{k + 1}C")
-        panel(ratio, f"{k + 1}D")
-        for ax in (before, after, ratio):
+        panel(right, f"{k + 1}D")
+        for ax in (before, after, right):
             ax.set_visible(True)
 
     for block in blocks[1:]:
         block.add_artist(Line2D([0.0, 1.0], [1.0, 1.0], transform=block.transSubfigure, color=AXIS, linestyle=":"))
 
-    bars = [(continuity_norm, "$\\varepsilon$", "max", SEQUENTIAL), (cost_norm, "local cost", "both", SEQUENTIAL)]
+    bars = [(continuity_norm, "$\\varepsilon$", "max", SEQUENTIAL), (local_norm, "local cost", "both", SEQUENTIAL)]
     if len(ks) > 0:
-        bars.append((r_norm, "ratio of local costs", "both", DIVERGING))
+        bars.append((difference_scale, "difference of local costs / mean local cost", "both", DIVERGING))
 
     cells = footer.add_gridspec(1, 3, width_ratios=widths)
     for column, (width, (norm, label, extend, cmap)) in enumerate(zip(widths, bars, strict=False)):
@@ -852,12 +800,10 @@ def plot_steps[T: (np.float32, np.float64)](
         cax.set_anchor("N")
         style_colorbar(footer.colorbar(ScalarMappable(norm=norm, cmap=cmap), cax=cax, orientation="horizontal", label=label, extend=extend))
 
-    legend = footer.legend(
-        handles=candidate_handles("<"), title="\n".join(notes), loc="outside lower center", ncols=2, frameon=False, labelcolor=TEXT_PRIMARY
-    )
+    legend = footer.legend(handles=candidate_handles("<"), title="\n".join(notes), loc="outside lower center", ncols=2, frameon=False, labelcolor=TEXT_PRIMARY)
     legend.get_title().set(color=TEXT_SECONDARY, multialignment="center")
 
     return fig
 
 
-__all__ = ["STYLE", "plot_L", "plot_L_heatmap", "plot_continuity", "plot_continuity_heatmap", "plot_steps"]
+__all__ = ["STYLE", "plot_continuity", "plot_continuity_heatmap", "plot_cost", "plot_cost_heatmap", "plot_steps"]

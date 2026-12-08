@@ -1,4 +1,4 @@
-line-length = 150
+line-length = 180
 
 [lint]
 select = ["E", "F", "I", "UP", "B", "RUF"]

@@ -1,15 +1,15 @@
 from pathlib import Path
 
 import numpy as np
+from compute import OBJECTIVES, SYSTEMS
 from matplotlib import rc_context
 
 from pecuzal import load_step
-from pecuzal.plot import STYLE, plot_continuity, plot_L, plot_steps
+from pecuzal.plot import STYLE, plot_continuity, plot_cost, plot_steps
 
 
-def plot_directory(directory: Path, output: Path) -> None:
-    """Save ``{directory.name}_{L,continuity,steps}.png`` in ``output`` from the ``data.npy`` and the steps saved in ``directory``."""
-    data = np.load(directory / "data.npy")
+def plot_directory(data: np.ndarray, directory: Path, output: Path) -> None:
+    """Save ``{directory.name}_{cost,continuity,steps}.png`` in ``output`` from ``data`` and the steps saved in ``directory``."""
     steps = [load_step(file) for file in sorted(directory.glob("*.npz"))]
     steps = [step for step in steps if step.selected >= 0] + [steps[-1]]
 
@@ -18,7 +18,7 @@ def plot_directory(directory: Path, output: Path) -> None:
     projection = coordinates[:, :2] if coordinates.shape[1] >= 2 else np.array([[0, 1], [series, series]])
 
     figures = {
-        "L": plot_L(data, steps, projection),
+        "cost": plot_cost(data, steps, projection),
         "continuity": plot_continuity(steps),
         "steps": plot_steps(data, steps, projection),
     }
@@ -30,5 +30,8 @@ if __name__ == "__main__":
     examples = Path(__file__).parent
 
     with rc_context(STYLE):
-        for directory in sorted(path for path in examples.iterdir() if (path / "data.npy").exists()):
-            plot_directory(directory, examples)
+        for name, (generate, _) in SYSTEMS.items():
+            data = generate()
+            data = (data - data.mean(axis=0)) / data.std(axis=0)
+            for objective in OBJECTIVES:
+                plot_directory(data, examples / objective / name, examples / objective)

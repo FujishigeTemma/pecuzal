@@ -1,15 +1,10 @@
-"""
-Run PECUZAL on the Rössler, Mackey-Glass, and Lorenz 96 systems, and save the time series and the steps.
-Parameters of the systems follow Kraemer et al. (2021), appendix E.
-"""
-
-from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import numpy as np
-from generate import lorenz96, mackey_glass, rk45, rossler
+from edmkit.generate import lorenz96, mackey_glass, rk45, rossler
 
-from pecuzal import pecuzal, save_step
+from pecuzal import L, Objective, distortion, pecuzal, save_step
 
 
 def rossler_y() -> np.ndarray:
@@ -42,20 +37,25 @@ SYSTEMS = {
     "lorenz96": (lorenz96_nodes, 30),
 }
 
-if __name__ == "__main__":
-    for name, (generate, max_delay) in SYSTEMS.items():
-        directory = Path(__file__).parent / name
-        directory.mkdir(exist_ok=True)
-        for file in directory.glob("*.npz"):
-            file.unlink()
+OBJECTIVES: dict[str, Objective] = {
+    "L": L,
+    "distortion": partial(distortion, regularization=0.1),
+}
 
+if __name__ == "__main__":
+    examples = Path(__file__).parent
+
+    for name, (generate, max_delay) in SYSTEMS.items():
         data = generate()
         data = (data - data.mean(axis=0)) / data.std(axis=0)
-        np.save(directory / "data.npy", data)
-
         theiler_window = max(first_zero_of_autocorrelation(s) for s in data.T)
 
-        with ThreadPoolExecutor(max_workers=1) as writer:
-            for i, step in enumerate(pecuzal(data, max_delay, theiler_window=theiler_window)):
-                writer.submit(save_step, directory / f"{i:04d}.npz", step)
-                print(name, i, step.coordinates.T.tolist(), "->", step.candidates[:, step.selected].tolist() if step.selected >= 0 else None)
+        for objective_name, objective in OBJECTIVES.items():
+            directory = examples / objective_name / name
+            directory.mkdir(parents=True, exist_ok=True)
+            for file in directory.glob("*.npz"):
+                file.unlink()
+
+            for i, step in enumerate(pecuzal(data, max_delay, objective=objective, theiler_window=theiler_window)):
+                save_step(directory / f"{i:04d}.npz", step)
+                print(objective_name, name, i, step.coordinates.T.tolist(), "->", step.candidates[:, step.selected].tolist() if step.selected >= 0 else None)

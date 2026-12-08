@@ -30,9 +30,9 @@ Also, the Lipschitz constant of ``f`` is defined as
 
 - ``f`` is locally Lipschitz continuous at ``a`` if and only if ``Lip_f(a, r)`` is finite for some ``r > 0``.
 - ``f`` is locally Lipschitz continuous on ``X`` if and only if, for every ``a in X``, ``Lip_f(a, r)`` is finite for some ``r > 0``.
-- ``f`` is         Lipschitz continuous on ``X`` if and only if ``Lip_f`` is finite.
+- ``f`` is Lipschitz continuous         on ``X`` if and only if ``Lip_f`` is finite.
 
-So the (local) Lipschitz constant is one natural way to quantify the Lipschitz continuity of a mapping.
+Intuitively, ``Lip_f(a, r)`` is how much the neighborhood of ``a`` on ``X`` is stretched when mapped to ``Y``.
 
 However, in practice, we often work with finite samples, which raises three issues:
 
@@ -216,10 +216,10 @@ def variances[T: (np.float32, np.float64)](
     _, neighbors = kdtree.query(X[indices], k=k_query)
 
     mask = np.abs(neighbors - indices[:, None]) > theiler_window
-    if (mask.sum(axis=1) < K).any():
-        raise ValueError(f"Not enough neighbors outside the Theiler window at some indices. Expected at least {K}, but got {mask.sum(axis=1).min()}.")
+    if (mask.sum(axis=-1) < K).any():
+        raise ValueError(f"Not enough neighbors outside the Theiler window at some indices. Expected at least {K}, but got {mask.sum(axis=-1).min()}.")
 
-    mask = mask & (np.cumsum(mask, axis=1) <= K)  # take first k neighbors for each row
+    mask = mask & (np.cumsum(mask, axis=-1) <= K)  # take first k neighbors for each row
     neighbors = neighbors[mask].reshape(-1, K)  # (M, k)
     neighbors = np.concatenate((indices[:, None], neighbors), axis=1)  # (M, k + 1)
 
@@ -279,4 +279,4 @@ def alpha(V_x: npt.NDArray[np.floating]) -> float:
     return float(1.0 / np.sqrt(np.mean(1.0 / V_x)))
 
 
-__all__ = ["alpha", "variances"]
+__all__ = ["K", "alpha", "variances"]

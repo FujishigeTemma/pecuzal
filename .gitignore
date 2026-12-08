@@ -4,7 +4,5 @@ build/
 dist/
 *.egg-info
 .venv
-examples/*.png
-examples/rossler/
-examples/mackey_glass/
-examples/lorenz96/
+examples/**/*.png
+examples/**/*.npz
